@@ -1,12 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-23
 
 ### Added
 
-- SHA-256 source-file fingerprinting
-- provenance-aware audit ZIP bundles
-- audit manifests that explicitly exclude raw source data
+- configurable JSON validation profiles
+- JSON Schema for profile authoring
+- machine-readable rule catalogue with provenance and authority metadata
+- defensive CSV delimiter detection and header validation
+- disk-backed streaming validation for large files
+- JSONL streaming findings
+- configurable temporary index directory for sensitive identifiers
+- streaming versus in-memory semantic parity tests
+- reproducible streaming benchmark harness
+- Python 3.13 CI coverage
+- package-build CI verification
+- 10k-row streaming CI smoke benchmark
+
+### Changed
+
+- CLI now supports custom profiles and delimiter overrides
+- README and documentation reorganized around validity, completeness, relational integrity, and provenance
+- security guidance now documents temporary SQLite identifier indexes
 
 ## 0.2.0 — 2026-12-23
 
@@ -19,7 +34,8 @@
 - cardinality-safe join diagnostics
 - CLI for validation, coverage, and join checks
 - JSON, CSV, text, and HTML validation output
-- expanded automated tests
+- provenance-aware audit ZIP bundles
+- SHA-256 source-file fingerprinting
 
 ## 0.1.0 — 2026-12-23
 

@@ -1,0 +1,39 @@
+{
+  "name": "strict-seed-inventory",
+  "version": "1.0",
+  "description": "Synthetic example showing how institutions can layer local rules without changing core code.",
+  "provenance": {
+    "type": "example",
+    "note": "Synthetic demonstration only; not an AfricaRice or Genesys institutional profile."
+  },
+  "required_fields": {
+    "accession_number": "error",
+    "species": "warning",
+    "storage_location": "error"
+  },
+  "patterns": {
+    "accession_number": {
+      "pattern": "^[A-Z]{2,8}-[0-9]{4,8}$",
+      "severity": "warning",
+      "message": "Accession number does not match this example institution's configured pattern."
+    }
+  },
+  "ranges": {
+    "quantity_g": {"min": 0, "severity": "error"},
+    "viability_percent": {"min": 0, "max": 100, "severity": "error"}
+  },
+  "allowed_values": {
+    "availability_status": {
+      "values": ["available", "not_available", "restricted"],
+      "severity": "error",
+      "case_sensitive": false
+    }
+  },
+  "paired_fields": [
+    {
+      "fields": ["last_viability_date", "viability_percent"],
+      "severity": "warning",
+      "message": "A viability value and its test date should be documented together."
+    }
+  ]
+}

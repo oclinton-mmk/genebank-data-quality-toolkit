@@ -5,103 +5,97 @@
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![MCPD](https://img.shields.io/badge/MCPD-v2.1-6b7280)
 
-**Audit genebank data before it becomes a broken import, a misleading dashboard, or a multiplied join.**
+**Auditable validation, completeness checks, provenance, and join safety for genebank data.**
 
-Genebank Data Quality Toolkit is an open-source Python and SQL toolkit for validating, profiling, and safely linking plant genetic resources data. It is designed for accession, passport, inventory, and research-data workflows where identifiers, completeness, and relational integrity matter.
+This project provides dependency-light Python and SQL tools for accession, passport, inventory, and research-data workflows. It is designed around a simple rule: every finding should be explainable in terms of **what rule fired, on which row, on which field, at what severity, and why**.
 
-The project deliberately separates three questions that are often mixed together:
+The toolkit separates four concerns that are often mixed together:
 
-1. **Is the data mechanically valid?**
-2. **How complete is the documentation?**
-3. **Will joining two datasets change the intended cardinality?**
-
-That separation makes quality checks easier to explain, review, test, and reproduce.
+1. **Validity** — is a field mechanically or logically acceptable?
+2. **Completeness** — how much relevant information is populated?
+3. **Relational integrity** — will a join multiply rows unexpectedly?
+4. **Provenance** — which exact file, profile, rule, and standard produced a finding?
 
 ## Highlights
 
-- Generic accession and inventory validation
+- generic accession and inventory validation
 - MCPD v2.1-oriented validation profile
-- Genesys minimum-publication checks for \`INSTCODE\`, \`ACCENUMB\`, and \`GENUS\`
-- Duplicate accession and PUID/DOI detection
+- Genesys minimum-publication checks for `INSTCODE`, `ACCENUMB`, and `GENUS`
+- duplicate accession and PUID/DOI detection
 - MCPD-style date, coordinate, country-code, and taxonomic-case checks
-- Transparent 0–100 field-coverage metric
-- Explicit warning that coverage is **not** the Genesys PDCI
-- Cardinality-safe join diagnostics
-- Predicted output row counts before an inner or left join
-- Many-to-many key detection and risk classification
-- CLI output as text, JSON, CSV, or a self-contained HTML report
-- SQL quality-control queries
-- Synthetic datasets and tests
-- GitHub Actions CI across supported Python versions
+- transparent field-coverage metrics that are explicitly **not PDCI**
+- cardinality-safe join diagnostics with predicted output row counts
+- provenance-aware audit ZIPs with SHA-256 source fingerprints
+- custom JSON validation profiles without changing package code
+- machine-readable rule catalogue with authority and source metadata
+- defensive CSV parsing with delimiter detection and header validation
+- disk-backed streaming validation for large collections
+- JSONL output for incremental downstream processing
+- SQL quality-control examples
+- synthetic example datasets
+- reproducible streaming benchmark harness
+- GitHub Actions CI across multiple Python versions
 
 ## Install
 
-Clone the repository:
-
-\`\`\`bash
+```bash
 git clone https://github.com/oclinton-mmk/genebank-data-quality-toolkit.git
 cd genebank-data-quality-toolkit
 python -m pip install -e .
-\`\`\`
+```
 
 For development:
 
-\`\`\`bash
+```bash
 python -m pip install -e .[dev]
 pytest
-\`\`\`
+```
 
-## Command line
+## CLI
 
-After installation:
-
-\`\`\`bash
+```bash
 genebank-quality --help
-\`\`\`
+```
 
-### Validate generic accession/inventory data
+### Validate generic data
 
-\`\`\`bash
+```bash
 genebank-quality validate examples/synthetic_accessions.csv
-\`\`\`
+```
 
-### Validate an MCPD-style file
+### Validate MCPD-style data
 
-\`\`\`bash
+```bash
 genebank-quality validate examples/mcpd_accessions.csv --profile mcpd
-\`\`\`
+```
 
-Write a self-contained HTML report:
+### Validate with a custom institutional profile
 
-\`\`\`bash
-genebank-quality validate examples/mcpd_accessions.csv \
+```bash
+genebank-quality validate examples/custom_profile_data.csv \
+  --config examples/profile_strict_inventory.json
+```
+
+### Stream-validate a large file
+
+```bash
+genebank-quality stream-validate large_mcpd.csv \
   --profile mcpd \
-  --format html \
-  --output report.html
-\`\`\`
+  --output issues.jsonl
+```
 
-### Measure field coverage
+The streaming validator keeps row-level processing bounded in memory and uses a temporary SQLite index for dataset-level duplicate detection.
 
-\`\`\`bash
-genebank-quality coverage examples/mcpd_accessions.csv
-\`\`\`
+For sensitive identifiers, place the temporary index on an encrypted local volume:
 
-The coverage score is intentionally simple and inspectable. It is **not PDCI**. Genesys PDCI is a conditional 0–10 completeness index with its own weighting logic.
+```bash
+genebank-quality stream-validate large_mcpd.csv \
+  --profile mcpd \
+  --temp-dir /path/on/encrypted-volume \
+  --output issues.jsonl
+```
 
-### Check a join before performing it
-
-\`\`\`bash
-genebank-quality join-check \
-  --left examples/join_left.csv \
-  --right examples/join_right.csv \
-  --left-key accession_id \
-  --right-key accession_id \
-  --join-type left
-\`\`\`
-
-The join checker reports duplicate keys on each side, many-to-many keys, predicted output rows, row delta relative to the left table, cardinality, and a risk level.
-
-### Create a provenance-aware audit bundle
+### Create an audit bundle
 
 ```bash
 genebank-quality audit examples/mcpd_accessions.csv \
@@ -109,53 +103,59 @@ genebank-quality audit examples/mcpd_accessions.csv \
   --output mcpd-audit.zip
 ```
 
-The ZIP contains a source SHA-256 fingerprint, manifest, issue JSON/CSV, HTML report, and MCPD coverage summary. The raw source dataset is deliberately excluded.
+The bundle includes a source SHA-256 fingerprint, manifest, issue JSON/CSV, HTML report, and MCPD coverage summary. The raw source dataset is deliberately excluded.
 
-Fingerprint a file without creating a bundle:
+### Check a join before performing it
 
 ```bash
-genebank-quality fingerprint examples/mcpd_accessions.csv
+genebank-quality join-check \
+  --left examples/join_left.csv \
+  --right examples/join_right.csv \
+  --left-key accession_id \
+  --right-key accession_id \
+  --join-type left
 ```
 
-## Python API
+### Export the rule catalogue
 
-\`\`\`python
-from genebank_quality import validate_mcpd_records
+```bash
+genebank-quality rules
+genebank-quality rules --scope mcpd -o mcpd-rules.json
+```
 
-records = [
-    {
-        "INSTCODE": "CIV999",
-        "ACCENUMB": "SYN-0001",
-        "GENUS": "Oryza",
-        "SPECIES": "glaberrima",
-        "ORIGCTY": "CIV",
-    }
-]
+Each rule records its scope, severity, authority, standard, reference URL, validation kind, and whether authoritative live registry verification is still required.
 
-issues = validate_mcpd_records(records)
-for issue in issues:
-    print(issue)
-\`\`\`
+## Configurable profiles
 
-Join safety:
+The JSON profile engine supports:
 
-\`\`\`python
-from genebank_quality import analyze_key_join
+- required fields
+- regular-expression formatting rules
+- numeric ranges
+- controlled-value allow-lists
+- paired-field requirements
+- rule severities
+- provenance metadata
 
-report = analyze_key_join(
-    ["A", "A", "B"],
-    ["A", "A", "A", "C"],
-    join_type="inner",
-)
+A JSON Schema is included at:
 
-print(report.cardinality)            # many-to-many
-print(report.predicted_output_rows)  # 6
-print(report.risk)                   # high
-\`\`\`
+```text
+schemas/validation-profile.schema.json
+```
+
+The bundled example profile is intentionally synthetic and is not presented as an institutional or Genesys policy.
+
+## Large-collection validation
+
+`stream-validate` avoids materializing the complete collection and complete issue list in Python memory. Duplicate identifiers are indexed in a temporary local SQLite database and emitted after the row-level pass.
+
+The streaming implementation is regression-tested against the in-memory validator to ensure equivalent findings for generic and MCPD duplicate checks.
+
+See [docs/streaming.md](docs/streaming.md).
 
 ## Standards position
 
-The MCPD profile is based on FAO/Bioversity Multi-Crop Passport Descriptors v2.1 and current Genesys preparation guidance.
+The MCPD profile follows FAO/Bioversity MCPD v2.1 and current Genesys provider guidance.
 
 Authoritative references:
 
@@ -163,57 +163,60 @@ Authoritative references:
 - Genesys MCPD guidance: https://docs.genesys-pgr.org/docs/providers/preparing-mcpd/mcpd-2.1/
 - Genesys minimum requirements: https://docs.genesys-pgr.org/docs/providers/preparing-mcpd/minimum-requirements/
 - Genesys PDCI documentation: https://docs.genesys-pgr.org/docs/providers/preparing-mcpd/pdci/
+- FAO WIEWS: https://www.fao.org/wiews/en
 - FAO GLIS DOI service: https://glis.fao.org/
 
-This repository does **not** claim to replace the official Genesys Validator, live FAO WIEWS code validation, taxonomic authorities, DOI registries, or institutional SOPs.
+The toolkit does **not** claim to replace the official Genesys Validator, WIEWS registry, DOI registries, taxonomic authorities, or institutional SOPs.
 
-## Data-safety position
-
-No confidential operational data is required to use or contribute to this project. Bundled examples are synthetic.
-
-Do not submit:
-
-- credentials or connection strings
-- private genebank exports
-- personally identifiable information
-- sensitive collecting-site information
-- institution-restricted datasets
-
-See [SECURITY.md](SECURITY.md).
+A local format check can identify a malformed `INSTCODE`; only the authoritative WIEWS registry can establish that the code is actually registered.
 
 ## Repository map
 
-\`\`\`text
+```text
 src/genebank_quality/
   validators.py        generic record validation
   mcpd.py              MCPD-oriented checks
   coverage.py          transparent completeness metrics
   join_safety.py       cardinality diagnostics
+  csvio.py             defensive CSV parsing
+  profiles.py          configurable JSON profiles
+  rules.py             machine-readable rule catalogue
+  streaming.py         disk-backed large-file validation
   reporting.py         JSON/CSV/HTML output
+  audit.py             provenance bundles and fingerprints
   cli.py               command-line interface
 
+schemas/                JSON schemas
+benchmarks/             reproducible performance harness
 sql/                    reusable SQL checks
 examples/               synthetic runnable datasets
-tests/                  automated unit tests
+tests/                  automated tests
 docs/                   technical documentation
 .github/                CI and contribution templates
-\`\`\`
+```
 
-## Project philosophy
+## Benchmarking
 
-The toolkit favors checks that can answer:
+```bash
+python benchmarks/run_stream_benchmark.py --rows 100000
+python benchmarks/run_stream_benchmark.py --rows 1000000 --output benchmark-1m.json
+```
 
-> What rule fired, on which row, on which field, at what severity, and why?
+Benchmark output reports elapsed time, rows per second, Python-tracked peak memory, issue counts, and duplicate counts. Results are machine-dependent and should not be compared across hardware as if they were equivalent.
 
-It avoids black-box quality scores when an explicit rule is more useful. Where a standard or external registry is authoritative, the toolkit documents that boundary instead of pretending local heuristics are definitive.
+## Data safety
+
+Do not submit credentials, private operational exports, personally identifiable information, sensitive collecting-site data, or institution-restricted datasets.
+
+See [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md). Planned areas include richer MCPD controlled-vocabulary checks, optional registry-backed validation, reproducible audit bundles, and deeper database-level profiling.
+See [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Small, reviewable pull requests with synthetic tests are preferred.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Citation
 
