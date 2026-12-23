@@ -9,6 +9,8 @@
 - text, JSON, CSV, and HTML reporting
 - SQL checks
 - Python 3.10–3.12 CI
+- provenance-aware audit bundles
+- SHA-256 source-file fingerprinting
 
 ## 0.3 — validation depth
 
@@ -16,7 +18,6 @@
 - richer MCPD date and coordinate diagnostics
 - configurable validation profiles
 - CLI rule selection and severity thresholds
-- reproducible audit bundle with file fingerprints
 
 ## 0.4 — interoperability
 

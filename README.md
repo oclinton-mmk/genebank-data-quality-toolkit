@@ -101,6 +101,22 @@ genebank-quality join-check \
 
 The join checker reports duplicate keys on each side, many-to-many keys, predicted output rows, row delta relative to the left table, cardinality, and a risk level.
 
+### Create a provenance-aware audit bundle
+
+```bash
+genebank-quality audit examples/mcpd_accessions.csv \
+  --profile mcpd \
+  --output mcpd-audit.zip
+```
+
+The ZIP contains a source SHA-256 fingerprint, manifest, issue JSON/CSV, HTML report, and MCPD coverage summary. The raw source dataset is deliberately excluded.
+
+Fingerprint a file without creating a bundle:
+
+```bash
+genebank-quality fingerprint examples/mcpd_accessions.csv
+```
+
 ## Python API
 
 \`\`\`python
