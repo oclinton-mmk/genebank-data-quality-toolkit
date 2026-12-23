@@ -26,7 +26,7 @@
 - optional taxonomy authority adapter
 - schema mapping helpers for institutional column names
 - optional Excel input/output
-- structured SARIF-like output for automated review systems
+- optional registry-backed SARIF enrichment and upload examples
 
 ## 0.5 — scale and governance
 

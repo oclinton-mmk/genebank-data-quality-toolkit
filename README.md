@@ -31,6 +31,8 @@ The toolkit separates four concerns that are often mixed together:
 - defensive CSV parsing with delimiter detection and header validation
 - disk-backed streaming validation for large collections
 - JSONL output for incremental downstream processing
+- SARIF 2.1.0 output for standard analysis pipelines
+- privacy-conscious version-to-version dataset diffing
 - SQL quality-control examples
 - synthetic example datasets
 - reproducible streaming benchmark harness
@@ -114,6 +116,29 @@ genebank-quality join-check \
   --left-key accession_id \
   --right-key accession_id \
   --join-type left
+```
+
+### Compare two snapshots
+
+```bash
+genebank-quality diff \
+  --old snapshot_2025.csv \
+  --new snapshot_2026.csv \
+  --key INSTCODE \
+  --key ACCENUMB \
+  --ignore LASTMODIFIED \
+  --output changes.json
+```
+
+Changed field values are omitted unless `--include-values` is explicitly requested.
+
+### Emit SARIF
+
+```bash
+genebank-quality validate examples/mcpd_accessions.csv \
+  --profile mcpd \
+  --format sarif \
+  --output findings.sarif
 ```
 
 ### Export the rule catalogue

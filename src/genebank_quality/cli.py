@@ -12,9 +12,11 @@ from .audit import create_audit_bundle, sha256_file
 from .coverage import dataset_coverage
 from .csvio import CSVInputError, read_csv_rows
 from .join_safety import analyze_key_join
+from .dataset_diff import diff_records
 from .mcpd import validate_mcpd_records
 from .profiles import ProfileError, load_profile, validate_profile_record
 from .reporting import issues_to_csv, issues_to_json, render_html_report, summarize_issues
+from .sarif import issues_to_sarif
 from .rules import rules_json
 from .streaming import validate_csv_stream
 from .validators import validate_records
@@ -53,6 +55,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
         content = issues_to_csv(issues)
     elif args.format == "html":
         content = render_html_report(issues, len(rows))
+    elif args.format == "sarif":
+        content = issues_to_sarif(issues, args.input)
     else:
         summary = summarize_issues(issues)
         lines = [
@@ -123,6 +127,24 @@ def cmd_join_check(args: argparse.Namespace) -> int:
     return 2 if report.risk == "high" else 0
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    old_rows = read_csv_rows(args.old, args.old_delimiter)
+    new_rows = read_csv_rows(args.new, args.new_delimiter)
+    try:
+        report = diff_records(
+            old_rows,
+            new_rows,
+            key_fields=args.key,
+            ignore_fields=set(args.ignore or []),
+            include_values=args.include_values,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 65
+    _emit(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), args.output)
+    return 0
+
+
 def cmd_fingerprint(args: argparse.Namespace) -> int:
     _emit(sha256_file(args.input), args.output)
     return 0
@@ -172,7 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("input", type=Path)
     _add_profile_options(validate, custom=True)
     _add_delimiter(validate)
-    validate.add_argument("--format", choices=("text", "json", "csv", "html"), default="text")
+    validate.add_argument("--format", choices=("text", "json", "csv", "html", "sarif"), default="text")
     validate.add_argument("-o", "--output", type=Path)
     validate.set_defaults(func=cmd_validate)
 
@@ -211,6 +233,19 @@ def build_parser() -> argparse.ArgumentParser:
     join.add_argument("--right-delimiter", default=None)
     join.add_argument("-o", "--output", type=Path)
     join.set_defaults(func=cmd_join_check)
+
+    diff = sub.add_parser(
+        "diff", help="Compare two dataset snapshots by one or more stable key fields."
+    )
+    diff.add_argument("--old", type=Path, required=True)
+    diff.add_argument("--new", type=Path, required=True)
+    diff.add_argument("--key", action="append", required=True, help="Key field; repeat for a composite key.")
+    diff.add_argument("--ignore", action="append", help="Field to exclude from change detection; repeat as needed.")
+    diff.add_argument("--include-values", action="store_true", help="Include changed old/new values; off by default for safer output.")
+    diff.add_argument("--old-delimiter", default=None)
+    diff.add_argument("--new-delimiter", default=None)
+    diff.add_argument("-o", "--output", type=Path)
+    diff.set_defaults(func=cmd_diff)
 
     fingerprint = sub.add_parser(
         "fingerprint", help="Calculate the SHA-256 fingerprint of a file."

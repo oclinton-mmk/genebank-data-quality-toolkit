@@ -21,6 +21,9 @@
 - calendar-aware MCPD date validation
 - stricter documented INSTCODE shape checking
 - 10k-row streaming CI smoke benchmark
+- SARIF 2.1.0 validation output with rule provenance
+- dataset snapshot diffing with composite-key safety checks
+- opt-in changed-value disclosure for diff reports
 
 ### Changed
 
