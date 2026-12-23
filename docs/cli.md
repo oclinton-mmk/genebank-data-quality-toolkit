@@ -36,12 +36,26 @@ genebank-quality join-check \
 
 A high-risk many-to-many join returns exit code \`2\`, making the command suitable for data-pipeline quality gates.
 
-## HTML reports
+## Fingerprint
 
-HTML output is self-contained and requires no JavaScript or external assets:
+\`\`\`bash
+genebank-quality fingerprint FILE.csv
+\`\`\`
+
+Returns the SHA-256 fingerprint of the exact file bytes.
+
+## Audit bundle
+
+\`\`\`bash
+genebank-quality audit FILE.csv --profile mcpd -o audit.zip
+\`\`\`
+
+The ZIP contains a provenance manifest, validation results in JSON and CSV, an HTML report, and MCPD coverage when applicable. The raw source dataset is not embedded.
+
+## HTML reports
 
 \`\`\`bash
 genebank-quality validate FILE.csv --profile mcpd --format html -o report.html
 \`\`\`
 
-The report contains record count, issue count, error/warning totals, and row-level findings.
+HTML output is self-contained and requires no JavaScript or external assets.

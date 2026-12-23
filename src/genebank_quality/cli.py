@@ -1,11 +1,13 @@
 """Command-line interface for the toolkit."""
 
 from __future__ import annotations
+
 import argparse
 import csv
 import json
 from pathlib import Path
 
+from .audit import create_audit_bundle, sha256_file
 from .coverage import dataset_coverage
 from .join_safety import analyze_key_join
 from .mcpd import validate_mcpd_records
@@ -84,6 +86,28 @@ def cmd_join_check(args: argparse.Namespace) -> int:
     return 2 if report.risk == "high" else 0
 
 
+def cmd_fingerprint(args: argparse.Namespace) -> int:
+    _emit(sha256_file(args.input), args.output)
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    rows = _read_csv(args.input)
+    issues = (
+        validate_mcpd_records(rows)
+        if args.profile == "mcpd"
+        else validate_records(rows)
+    )
+    create_audit_bundle(
+        source=args.input,
+        records=rows,
+        issues=issues,
+        profile=args.profile,
+        output=args.output,
+    )
+    return 1 if any(issue.severity == "error" for issue in issues) else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="genebank-quality",
@@ -98,12 +122,16 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("-o", "--output", type=Path)
     validate.set_defaults(func=cmd_validate)
 
-    coverage = sub.add_parser("coverage", help="Calculate transparent MCPD field coverage.")
+    coverage = sub.add_parser(
+        "coverage", help="Calculate transparent MCPD field coverage."
+    )
     coverage.add_argument("input", type=Path)
     coverage.add_argument("-o", "--output", type=Path)
     coverage.set_defaults(func=cmd_coverage)
 
-    join = sub.add_parser("join-check", help="Predict join cardinality and row multiplication.")
+    join = sub.add_parser(
+        "join-check", help="Predict join cardinality and row multiplication."
+    )
     join.add_argument("--left", type=Path, required=True)
     join.add_argument("--right", type=Path, required=True)
     join.add_argument("--left-key", required=True)
@@ -111,6 +139,22 @@ def build_parser() -> argparse.ArgumentParser:
     join.add_argument("--join-type", choices=("inner", "left"), default="inner")
     join.add_argument("-o", "--output", type=Path)
     join.set_defaults(func=cmd_join_check)
+
+    fingerprint = sub.add_parser(
+        "fingerprint", help="Calculate the SHA-256 fingerprint of a file."
+    )
+    fingerprint.add_argument("input", type=Path)
+    fingerprint.add_argument("-o", "--output", type=Path)
+    fingerprint.set_defaults(func=cmd_fingerprint)
+
+    audit = sub.add_parser(
+        "audit", help="Create a provenance-aware validation audit ZIP."
+    )
+    audit.add_argument("input", type=Path)
+    audit.add_argument("--profile", choices=("generic", "mcpd"), default="generic")
+    audit.add_argument("-o", "--output", type=Path, required=True)
+    audit.set_defaults(func=cmd_audit)
+
     return parser
 
 

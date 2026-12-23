@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- SHA-256 source-file fingerprinting
+- provenance-aware audit ZIP bundles
+- audit manifests that explicitly exclude raw source data
+
 ## 0.2.0 — 2026-12-23
 
 ### Added
