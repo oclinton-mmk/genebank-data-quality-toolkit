@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software in research or operational documentation, please cite the repository."
+title: "Genebank Data Quality Toolkit"
+type: software
+authors:
+  - family-names: "Ogwuike"
+    given-names: "Clinton Obinna"
+repository-code: "https://github.com/oclinton-mmk/genebank-data-quality-toolkit"
+url: "https://github.com/oclinton-mmk/genebank-data-quality-toolkit"
+license: MIT
+version: 0.2.0
+date-released: 2026-12-23
+keywords:
+  - genebank
+  - plant genetic resources
+  - MCPD
+  - data quality
+  - biodiversity
+  - accession data

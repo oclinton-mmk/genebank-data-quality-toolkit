@@ -1,77 +1,207 @@
 # Genebank Data Quality Toolkit
 
-Open-source Python and SQL utilities for validating, standardizing, and auditing plant genetic resources and genebank accession data.
+[![tests](https://github.com/oclinton-mmk/genebank-data-quality-toolkit/actions/workflows/tests.yml/badge.svg)](https://github.com/oclinton-mmk/genebank-data-quality-toolkit/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![MCPD](https://img.shields.io/badge/MCPD-v2.1-6b7280)
 
-## Why this project
+**Audit genebank data before it becomes a broken import, a misleading dashboard, or a multiplied join.**
 
-Genebank data often moves between spreadsheets, databases, institutional systems, and global portals. Small inconsistencies in accession identifiers, taxonomy, inventory status, quantities, viability, persistent identifiers, or required metadata can create duplicate records, broken joins, misleading availability statistics, and difficult downstream reporting.
+Genebank Data Quality Toolkit is an open-source Python and SQL toolkit for validating, profiling, and safely linking plant genetic resources data. It is designed for accession, passport, inventory, and research-data workflows where identifiers, completeness, and relational integrity matter.
 
-This toolkit provides transparent, reusable checks that can be run before data are imported, published, exchanged, or analyzed.
+The project deliberately separates three questions that are often mixed together:
 
-## Current scope
+1. **Is the data mechanically valid?**
+2. **How complete is the documentation?**
+3. **Will joining two datasets change the intended cardinality?**
 
-- accession identifier normalization and validation
-- duplicate and persistent-identifier checks
-- required-field and controlled-vocabulary validation
-- seed quantity, viability, and availability consistency checks
-- SQL quality-control queries for operational databases
-- synthetic example data for reproducible testing
-- machine-readable validation results suitable for dashboards and reports
+That separation makes quality checks easier to explain, review, test, and reproduce.
 
-## Principles
+## Highlights
 
-1. No confidential operational data. Examples use synthetic or explicitly public data.
-2. Reproducible checks. A rule should be inspectable, testable, and repeatable.
-3. Cardinality-safe joins. Identifier matching should not silently multiply records.
-4. Standards-aware. The project is designed to complement standards such as MCPD and DOI-based workflows without claiming to replace authoritative specifications.
-5. Institution-neutral. Core checks should be reusable by genebanks, national programmes, researchers, and biodiversity data teams.
+- Generic accession and inventory validation
+- MCPD v2.1-oriented validation profile
+- Genesys minimum-publication checks for \`INSTCODE\`, \`ACCENUMB\`, and \`GENUS\`
+- Duplicate accession and PUID/DOI detection
+- MCPD-style date, coordinate, country-code, and taxonomic-case checks
+- Transparent 0–100 field-coverage metric
+- Explicit warning that coverage is **not** the Genesys PDCI
+- Cardinality-safe join diagnostics
+- Predicted output row counts before an inner or left join
+- Many-to-many key detection and risk classification
+- CLI output as text, JSON, CSV, or a self-contained HTML report
+- SQL quality-control queries
+- Synthetic datasets and tests
+- GitHub Actions CI across supported Python versions
 
-## Quick start
+## Install
 
-```bash
+Clone the repository:
+
+\`\`\`bash
 git clone https://github.com/oclinton-mmk/genebank-data-quality-toolkit.git
 cd genebank-data-quality-toolkit
 python -m pip install -e .
-python examples/validate_accessions.py
+\`\`\`
+
+For development:
+
+\`\`\`bash
+python -m pip install -e .[dev]
 pytest
-```
+\`\`\`
 
-## Example
+## Command line
 
-```python
-from genebank_quality.validators import validate_records
+After installation:
 
-records = [{
-    "accession_number": "GBK-0001",
-    "doi": "10.18730/EXAMPLE1",
-    "species": "Oryza glaberrima",
-    "quantity_g": 25.0,
-    "viability_percent": 92,
-    "available": True,
-}]
+\`\`\`bash
+genebank-quality --help
+\`\`\`
 
-for issue in validate_records(records):
+### Validate generic accession/inventory data
+
+\`\`\`bash
+genebank-quality validate examples/synthetic_accessions.csv
+\`\`\`
+
+### Validate an MCPD-style file
+
+\`\`\`bash
+genebank-quality validate examples/mcpd_accessions.csv --profile mcpd
+\`\`\`
+
+Write a self-contained HTML report:
+
+\`\`\`bash
+genebank-quality validate examples/mcpd_accessions.csv \
+  --profile mcpd \
+  --format html \
+  --output report.html
+\`\`\`
+
+### Measure field coverage
+
+\`\`\`bash
+genebank-quality coverage examples/mcpd_accessions.csv
+\`\`\`
+
+The coverage score is intentionally simple and inspectable. It is **not PDCI**. Genesys PDCI is a conditional 0–10 completeness index with its own weighting logic.
+
+### Check a join before performing it
+
+\`\`\`bash
+genebank-quality join-check \
+  --left examples/join_left.csv \
+  --right examples/join_right.csv \
+  --left-key accession_id \
+  --right-key accession_id \
+  --join-type left
+\`\`\`
+
+The join checker reports duplicate keys on each side, many-to-many keys, predicted output rows, row delta relative to the left table, cardinality, and a risk level.
+
+## Python API
+
+\`\`\`python
+from genebank_quality import validate_mcpd_records
+
+records = [
+    {
+        "INSTCODE": "CIV999",
+        "ACCENUMB": "SYN-0001",
+        "GENUS": "Oryza",
+        "SPECIES": "glaberrima",
+        "ORIGCTY": "CIV",
+    }
+]
+
+issues = validate_mcpd_records(records)
+for issue in issues:
     print(issue)
-```
+\`\`\`
 
-## Repository structure
+Join safety:
 
-```text
-src/genebank_quality/   Python validation library
-sql/                    Reusable SQL quality-control checks
-examples/               Synthetic data and runnable examples
-tests/                  Unit tests
-docs/                   Validation rules and data dictionary
-.github/workflows/       Continuous integration
-```
+\`\`\`python
+from genebank_quality import analyze_key_join
 
-## Status
+report = analyze_key_join(
+    ["A", "A", "B"],
+    ["A", "A", "A", "C"],
+    join_type="inner",
+)
 
-This is an early-stage open-source project. The first release focuses on a small, auditable core of data-quality checks. Issues and contributions that improve portability across genebank systems are welcome.
+print(report.cardinality)            # many-to-many
+print(report.predicted_output_rows)  # 6
+print(report.risk)                   # high
+\`\`\`
+
+## Standards position
+
+The MCPD profile is based on FAO/Bioversity Multi-Crop Passport Descriptors v2.1 and current Genesys preparation guidance.
+
+Authoritative references:
+
+- FAO/Bioversity MCPD v2.1: https://www.fao.org/plant-treaty/news/news-detail/Updated-version-of-the-Multi-Crop-Passport-Descriptors/
+- Genesys MCPD guidance: https://docs.genesys-pgr.org/docs/providers/preparing-mcpd/mcpd-2.1/
+- Genesys minimum requirements: https://docs.genesys-pgr.org/docs/providers/preparing-mcpd/minimum-requirements/
+- Genesys PDCI documentation: https://docs.genesys-pgr.org/docs/providers/preparing-mcpd/pdci/
+- FAO GLIS DOI service: https://glis.fao.org/
+
+This repository does **not** claim to replace the official Genesys Validator, live FAO WIEWS code validation, taxonomic authorities, DOI registries, or institutional SOPs.
+
+## Data-safety position
+
+No confidential operational data is required to use or contribute to this project. Bundled examples are synthetic.
+
+Do not submit:
+
+- credentials or connection strings
+- private genebank exports
+- personally identifiable information
+- sensitive collecting-site information
+- institution-restricted datasets
+
+See [SECURITY.md](SECURITY.md).
+
+## Repository map
+
+\`\`\`text
+src/genebank_quality/
+  validators.py        generic record validation
+  mcpd.py              MCPD-oriented checks
+  coverage.py          transparent completeness metrics
+  join_safety.py       cardinality diagnostics
+  reporting.py         JSON/CSV/HTML output
+  cli.py               command-line interface
+
+sql/                    reusable SQL checks
+examples/               synthetic runnable datasets
+tests/                  automated unit tests
+docs/                   technical documentation
+.github/                CI and contribution templates
+\`\`\`
+
+## Project philosophy
+
+The toolkit favors checks that can answer:
+
+> What rule fired, on which row, on which field, at what severity, and why?
+
+It avoids black-box quality scores when an explicit rule is more useful. Where a standard or external registry is authoritative, the toolkit documents that boundary instead of pretending local heuristics are definitive.
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md). Planned areas include richer MCPD controlled-vocabulary checks, optional registry-backed validation, reproducible audit bundles, and deeper database-level profiling.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Please do not submit confidential, personally identifiable, or institution-restricted datasets in issues, tests, or pull requests.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Small, reviewable pull requests with synthetic tests are preferred.
+
+## Citation
+
+See [CITATION.cff](CITATION.cff).
 
 ## License
 
