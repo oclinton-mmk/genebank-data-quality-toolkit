@@ -1,0 +1,6 @@
+accession_number,doi,species,quantity_g,viability_percent,available
+GBK-0001,10.18730/EXAMPLE1,Oryza glaberrima,25,92,true
+GBK-0002,10.18730/EXAMPLE2,Oryza sativa,0,88,true
+GBK-0003,,Oryza glaberrima,15,105,false
+GBK-0003,doi:10.18730/EXAMPLE4,,12,76,true
+,not-a-doi,Oryza barthii,-2,65,false
