@@ -22,7 +22,7 @@ The toolkit separates four concerns that are often mixed together:
 - MCPD v2.1-oriented validation profile
 - Genesys minimum-publication checks for `INSTCODE`, `ACCENUMB`, and `GENUS`
 - duplicate accession and PUID/DOI detection
-- MCPD-style date, coordinate, country-code, and taxonomic-case checks
+- MCPD-style date, coordinate, country-code, taxonomic-case, and controlled-vocabulary checks
 - transparent field-coverage metrics that are explicitly **not PDCI**
 - cardinality-safe join diagnostics with predicted output row counts
 - provenance-aware audit ZIPs with SHA-256 source fingerprints

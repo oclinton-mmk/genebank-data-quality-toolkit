@@ -15,6 +15,11 @@
 - reproducible streaming benchmark harness
 - Python 3.13 CI coverage
 - package-build CI verification
+- controlled-vocabulary checks for SAMPSTAT, COLLSRC, STORAGE, MLSSTAT, and AVAILABLE
+- REMARKS checks for MCPD Other codes
+- placeholder-value warnings for missing MCPD data
+- calendar-aware MCPD date validation
+- stricter documented INSTCODE shape checking
 - 10k-row streaming CI smoke benchmark
 
 ### Changed

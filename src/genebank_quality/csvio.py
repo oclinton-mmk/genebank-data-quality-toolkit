@@ -57,7 +57,9 @@ def iter_csv_rows(
         if len(cleaned) != len(set(cleaned)):
             raise CSVInputError("CSV contains duplicate column names")
         if cleaned != fieldnames:
-            reader.fieldnames = cleaned
+            raise CSVInputError(
+                "CSV column names contain leading or trailing whitespace; fix headers explicitly"
+            )
 
         for row in reader:
             if None in row:
