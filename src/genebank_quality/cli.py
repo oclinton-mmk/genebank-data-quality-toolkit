@@ -3,45 +3,50 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
+import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from .audit import create_audit_bundle, sha256_file
 from .coverage import dataset_coverage
+from .csvio import CSVInputError, read_csv_rows
 from .join_safety import analyze_key_join
 from .mcpd import validate_mcpd_records
+from .profiles import ProfileError, load_profile, validate_profile_record
 from .reporting import issues_to_csv, issues_to_json, render_html_report, summarize_issues
+from .rules import rules_json
+from .streaming import validate_csv_stream
 from .validators import validate_records
-
-
-def _read_csv(path: Path) -> list[dict[str, object]]:
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        rows = list(csv.DictReader(handle))
-    for row in rows:
-        if "available" in row:
-            value = str(row["available"]).strip().lower()
-            if value in {"true", "1", "yes"}:
-                row["available"] = True
-            elif value in {"false", "0", "no"}:
-                row["available"] = False
-    return rows
 
 
 def _emit(content: str, output: Path | None) -> None:
     if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(content, encoding="utf-8")
     else:
         print(content)
 
 
+def _validate_rows(
+    rows: list[dict[str, object]],
+    profile: str,
+    config: Path | None = None,
+):
+    if config is not None:
+        custom = load_profile(config)
+        issues = []
+        for row_number, row in enumerate(rows):
+            issues.extend(validate_profile_record(row, custom, row=row_number))
+        return issues, f"custom:{custom.name}:{custom.version}"
+    if profile == "mcpd":
+        return validate_mcpd_records(rows), "mcpd"
+    return validate_records(rows), "generic"
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
-    rows = _read_csv(args.input)
-    issues = (
-        validate_mcpd_records(rows)
-        if args.profile == "mcpd"
-        else validate_records(rows)
-    )
+    rows = read_csv_rows(args.input, args.delimiter)
+    issues, _ = _validate_rows(rows, args.profile, args.config)
     if args.format == "json":
         content = issues_to_json(issues)
     elif args.format == "csv":
@@ -64,15 +69,47 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 1 if any(issue.severity == "error" for issue in issues) else 0
 
 
+def cmd_stream_validate(args: argparse.Namespace) -> int:
+    custom = load_profile(args.config) if args.config else None
+    profile = "custom" if custom else args.profile
+    target = args.output.open("w", encoding="utf-8") if args.output else sys.stdout
+    close_target = args.output is not None
+
+    def emit_issue(issue) -> None:
+        payload = {"type": "issue", **asdict(issue)}
+        target.write(json.dumps(payload, ensure_ascii=False) + "\n")
+
+    try:
+        summary = validate_csv_stream(
+            args.input,
+            profile=profile,
+            custom_profile=custom,
+            delimiter=args.delimiter,
+            emit=emit_issue,
+            temp_dir=args.temp_dir,
+        )
+        target.write(
+            json.dumps(
+                {"type": "summary", **summary.to_dict()},
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+    finally:
+        if close_target:
+            target.close()
+    return 1 if summary.errors else 0
+
+
 def cmd_coverage(args: argparse.Namespace) -> int:
-    rows = _read_csv(args.input)
+    rows = read_csv_rows(args.input, args.delimiter)
     _emit(json.dumps(dataset_coverage(rows), indent=2), args.output)
     return 0
 
 
 def cmd_join_check(args: argparse.Namespace) -> int:
-    left = _read_csv(args.left)
-    right = _read_csv(args.right)
+    left = read_csv_rows(args.left, args.left_delimiter)
+    right = read_csv_rows(args.right, args.right_delimiter)
     if args.left_key not in (left[0] if left else {}):
         raise SystemExit(f"Left key not found: {args.left_key}")
     if args.right_key not in (right[0] if right else {}):
@@ -92,20 +129,36 @@ def cmd_fingerprint(args: argparse.Namespace) -> int:
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
-    rows = _read_csv(args.input)
-    issues = (
-        validate_mcpd_records(rows)
-        if args.profile == "mcpd"
-        else validate_records(rows)
-    )
+    rows = read_csv_rows(args.input, args.delimiter)
+    issues, resolved_profile = _validate_rows(rows, args.profile, None)
     create_audit_bundle(
         source=args.input,
         records=rows,
         issues=issues,
-        profile=args.profile,
+        profile=resolved_profile,
         output=args.output,
     )
     return 1 if any(issue.severity == "error" for issue in issues) else 0
+
+
+def cmd_rules(args: argparse.Namespace) -> int:
+    _emit(rules_json(args.scope), args.output)
+    return 0
+
+
+def _add_delimiter(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--delimiter",
+        default=None,
+        help=r"CSV delimiter: auto (default), ',', ';', '|', or '\t'.",
+    )
+
+
+def _add_profile_options(parser: argparse.ArgumentParser, custom: bool = True) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--profile", choices=("generic", "mcpd"), default="generic")
+    if custom:
+        group.add_argument("--config", type=Path, help="Path to a custom JSON validation profile.")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -115,17 +168,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    validate = sub.add_parser("validate", help="Validate a CSV file.")
+    validate = sub.add_parser("validate", help="Validate a CSV file in memory.")
     validate.add_argument("input", type=Path)
-    validate.add_argument("--profile", choices=("generic", "mcpd"), default="generic")
+    _add_profile_options(validate, custom=True)
+    _add_delimiter(validate)
     validate.add_argument("--format", choices=("text", "json", "csv", "html"), default="text")
     validate.add_argument("-o", "--output", type=Path)
     validate.set_defaults(func=cmd_validate)
+
+    stream = sub.add_parser(
+        "stream-validate",
+        help="Validate a large CSV with bounded memory and disk-backed duplicate indexing.",
+    )
+    stream.add_argument("input", type=Path)
+    _add_profile_options(stream, custom=True)
+    _add_delimiter(stream)
+    stream.add_argument("-o", "--output", type=Path, help="JSONL output file; defaults to stdout.")
+    stream.add_argument(
+        "--temp-dir",
+        type=Path,
+        help="Directory for the temporary SQLite duplicate index; use an encrypted local volume for sensitive identifiers.",
+    )
+    stream.set_defaults(func=cmd_stream_validate)
 
     coverage = sub.add_parser(
         "coverage", help="Calculate transparent MCPD field coverage."
     )
     coverage.add_argument("input", type=Path)
+    _add_delimiter(coverage)
     coverage.add_argument("-o", "--output", type=Path)
     coverage.set_defaults(func=cmd_coverage)
 
@@ -137,6 +207,8 @@ def build_parser() -> argparse.ArgumentParser:
     join.add_argument("--left-key", required=True)
     join.add_argument("--right-key", required=True)
     join.add_argument("--join-type", choices=("inner", "left"), default="inner")
+    join.add_argument("--left-delimiter", default=None)
+    join.add_argument("--right-delimiter", default=None)
     join.add_argument("-o", "--output", type=Path)
     join.set_defaults(func=cmd_join_check)
 
@@ -151,16 +223,28 @@ def build_parser() -> argparse.ArgumentParser:
         "audit", help="Create a provenance-aware validation audit ZIP."
     )
     audit.add_argument("input", type=Path)
-    audit.add_argument("--profile", choices=("generic", "mcpd"), default="generic")
+    _add_profile_options(audit, custom=False)
+    _add_delimiter(audit)
     audit.add_argument("-o", "--output", type=Path, required=True)
     audit.set_defaults(func=cmd_audit)
+
+    rules = sub.add_parser(
+        "rules", help="Export the machine-readable validation rule catalogue."
+    )
+    rules.add_argument("--scope", choices=("generic", "mcpd", "custom-profile"))
+    rules.add_argument("-o", "--output", type=Path)
+    rules.set_defaults(func=cmd_rules)
 
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        args = build_parser().parse_args(argv)
+        return args.func(args)
+    except (CSVInputError, ProfileError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 64
 
 
 if __name__ == "__main__":
