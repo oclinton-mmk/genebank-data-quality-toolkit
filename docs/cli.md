@@ -59,3 +59,17 @@ genebank-quality validate FILE.csv --profile mcpd --format html -o report.html
 \`\`\`
 
 HTML output is self-contained and requires no JavaScript or external assets.
+
+## File safety (0.4)
+
+File reports are staged in the destination directory and published only on
+successful generation. A validation finding is not a generation failure:
+completed reports with error findings are still written. Input/output aliasing
+(including hard links and symlinks) is rejected. Malformed CSV, invalid profile
+configuration, and common file errors return exit code 64. Streaming stdout
+cannot be rolled back; consumers should require the final JSONL summary.
+
+CSV rows must have exactly the header's number of fields; quoted multiline
+fields are supported. For uncertain delimiter detection, specify the delimiter.
+CSV reports prefix formula-like text with an apostrophe for spreadsheet safety;
+use JSON for unmodified issue values.

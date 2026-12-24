@@ -28,3 +28,8 @@ genebank-quality diff \
 ```
 
 Duplicate or blank key components cause the comparison to fail rather than silently choosing one record.
+
+An absent column is distinct from a present empty value for shared records.
+Repeated key fields are rejected. When values are requested, absent fields
+are omitted from their old/new value maps. Key identifiers remain visible even
+when changed values are omitted; treat these reports as potentially sensitive.

@@ -71,6 +71,8 @@ def diff_records(
 ) -> DatasetDiffReport:
     if not key_fields:
         raise ValueError("At least one key field is required")
+    if len(set(key_fields)) != len(key_fields) or any(not field.strip() for field in key_fields):
+        raise ValueError("Key fields must be unique and non-empty")
     ignore = set(ignore_fields or set()) | set(key_fields)
     old_index = _index(old_records, key_fields, "old")
     new_index = _index(new_records, key_fields, "new")
@@ -90,18 +92,19 @@ def diff_records(
         changed_fields = [
             field
             for field in fields
-            if (old.get(field) if old.get(field) is not None else "")
+            if (field in old) != (field in new)
+            or (old.get(field) if old.get(field) is not None else "")
             != (new.get(field) if new.get(field) is not None else "")
         ]
         if not changed_fields:
             unchanged += 1
             continue
         old_values = (
-            {field: old.get(field) for field in changed_fields}
+            {field: old[field] for field in changed_fields if field in old}
             if include_values else None
         )
         new_values = (
-            {field: new.get(field) for field in changed_fields}
+            {field: new[field] for field in changed_fields if field in new}
             if include_values else None
         )
         changes.append(

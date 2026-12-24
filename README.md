@@ -36,6 +36,9 @@ The toolkit separates four concerns that are often mixed together:
 - SQL quality-control examples
 - synthetic example datasets
 - reproducible streaming benchmark harness
+- composite-key join forecasts, including missing-key and row multiplication diagnostics
+- atomic report publication and input-file overwrite protection
+- strict CSV parsing and finite-number validation
 - GitHub Actions CI across multiple Python versions
 
 ## Install

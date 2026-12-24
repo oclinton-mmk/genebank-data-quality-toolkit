@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 — 2026-12-24
+
+- Protect input files from report overwrite (including hard links).
+- Stage file reports atomically; failed streaming validation preserves prior output.
+- Reject malformed CSV, non-finite numbers, and suspicious profile definitions.
+- Correct blank-key join counts and expose unmatched rows and excess multiplication.
+- Support composite join keys without delimiter collisions.
+- Detect missing versus empty snapshot fields and reject repeated key columns.
+- Neutralize spreadsheet formula-like report cells and check audit source digest before publishing.
+- Update citation metadata and add integrity regression tests.
+
 ## 0.3.0 — 2026-12-23
 
 ### Added

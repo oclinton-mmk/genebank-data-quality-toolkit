@@ -31,7 +31,16 @@ def issues_to_csv(issues: list[ValidationIssue]) -> str:
     )
     writer.writeheader()
     for issue in issues:
-        writer.writerow(asdict(issue))
+        row = asdict(issue)
+        # CSV is often opened in spreadsheet software. Keep formula-like
+        # user-controlled text inert; JSON preserves the original strings.
+        for field, value in row.items():
+            if isinstance(value, str) and (
+                value.startswith(("\t", "\r", "\n")) or
+                value.lstrip().startswith(("=", "+", "-", "@"))
+            ):
+                row[field] = "'" + value
+        writer.writerow(row)
     return stream.getvalue()
 
 

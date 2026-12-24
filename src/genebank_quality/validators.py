@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from collections.abc import Iterable, Mapping
 
 from .identifiers import normalize_accession_number, normalize_doi
@@ -37,18 +38,22 @@ def validate_record(record: Mapping[str, object], row: int = 0) -> list[Validati
     if quantity not in (None, ""):
         try:
             q = float(quantity)
+            if not isfinite(q):
+                raise ValueError("Non-finite quantity")
             if q < 0:
                 issues.append(ValidationIssue(row, "quantity_g", "negative_quantity", "error", "Seed quantity cannot be negative."))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             issues.append(ValidationIssue(row, "quantity_g", "not_numeric", "error", "Seed quantity must be numeric."))
 
     viability = record.get("viability_percent")
     if viability not in (None, ""):
         try:
             v = float(viability)
+            if not isfinite(v):
+                raise ValueError("Non-finite viability")
             if not 0 <= v <= 100:
                 issues.append(ValidationIssue(row, "viability_percent", "out_of_range", "error", "Viability must be between 0 and 100."))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             issues.append(ValidationIssue(row, "viability_percent", "not_numeric", "error", "Viability must be numeric."))
 
     available = record.get("available")
@@ -56,7 +61,7 @@ def validate_record(record: Mapping[str, object], row: int = 0) -> list[Validati
         try:
             if float(quantity) <= 0:
                 issues.append(ValidationIssue(row, "available", "availability_quantity_conflict", "warning", "Record is available but quantity is not positive."))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             pass
 
     return issues

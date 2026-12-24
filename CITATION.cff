@@ -8,8 +8,8 @@ authors:
 repository-code: "https://github.com/oclinton-mmk/genebank-data-quality-toolkit"
 url: "https://github.com/oclinton-mmk/genebank-data-quality-toolkit"
 license: MIT
-version: 0.2.0
-date-released: 2026-12-23
+version: 0.4.0
+date-released: 2026-12-24
 keywords:
   - genebank
   - plant genetic resources

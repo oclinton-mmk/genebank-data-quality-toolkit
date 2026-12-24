@@ -30,3 +30,9 @@ The runtime package uses the Python standard library. This reduces supply-chain 
 ## Reporting a security issue
 
 Open a public issue only when the report contains no secrets or exploitable confidential information. For sensitive reports, contact the repository owner privately through GitHub.
+
+Generated findings, duplicate keys, audit bundles and snapshot diffs may expose
+identifiers or sensitive values even when the raw input is excluded. Review
+reports before sharing. Use trusted profile configurations: custom regular
+expressions are not sandboxed. Do not edit source files concurrently with an
+audit; the pre/post digest check detects changes but is not a filesystem lock.

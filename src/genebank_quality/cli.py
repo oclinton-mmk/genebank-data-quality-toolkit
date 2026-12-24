@@ -5,15 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import nullcontext
 from dataclasses import asdict
 from pathlib import Path
 
 from .audit import create_audit_bundle, sha256_file
 from .coverage import dataset_coverage
-from .csvio import CSVInputError, read_csv_rows
-from .join_safety import analyze_key_join
+from .csvio import CSVInputError, read_csv_rows, read_csv_header
+from .join_safety import analyze_record_join
 from .dataset_diff import diff_records
 from .mcpd import validate_mcpd_records
+from .output import OutputError, atomic_output, ensure_distinct_output
 from .profiles import ProfileError, load_profile, validate_profile_record
 from .reporting import issues_to_csv, issues_to_json, render_html_report, summarize_issues
 from .sarif import issues_to_sarif
@@ -24,8 +26,8 @@ from .validators import validate_records
 
 def _emit(content: str, output: Path | None) -> None:
     if output:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(content, encoding="utf-8")
+        with atomic_output(output) as staged:
+            staged.write_text(content, encoding="utf-8")
     else:
         print(content)
 
@@ -76,32 +78,21 @@ def cmd_validate(args: argparse.Namespace) -> int:
 def cmd_stream_validate(args: argparse.Namespace) -> int:
     custom = load_profile(args.config) if args.config else None
     profile = "custom" if custom else args.profile
-    target = args.output.open("w", encoding="utf-8") if args.output else sys.stdout
-    close_target = args.output is not None
+    destination = atomic_output(args.output) if args.output else nullcontext(None)
+    with destination as staged:
+        stream = staged.open("w", encoding="utf-8") if staged else nullcontext(sys.stdout)
+        with stream as target:
+            def emit_issue(issue) -> None:
+                payload = {"type": "issue", **asdict(issue)}
+                target.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
-    def emit_issue(issue) -> None:
-        payload = {"type": "issue", **asdict(issue)}
-        target.write(json.dumps(payload, ensure_ascii=False) + "\n")
-
-    try:
-        summary = validate_csv_stream(
-            args.input,
-            profile=profile,
-            custom_profile=custom,
-            delimiter=args.delimiter,
-            emit=emit_issue,
-            temp_dir=args.temp_dir,
-        )
-        target.write(
-            json.dumps(
-                {"type": "summary", **summary.to_dict()},
-                ensure_ascii=False,
+            summary = validate_csv_stream(
+                args.input, profile=profile, custom_profile=custom,
+                delimiter=args.delimiter, emit=emit_issue, temp_dir=args.temp_dir,
             )
-            + "\n"
-        )
-    finally:
-        if close_target:
-            target.close()
+            target.write(json.dumps(
+                {"type": "summary", **summary.to_dict()}, ensure_ascii=False,
+            ) + "\n")
     return 1 if summary.errors else 0
 
 
@@ -112,24 +103,31 @@ def cmd_coverage(args: argparse.Namespace) -> int:
 
 
 def cmd_join_check(args: argparse.Namespace) -> int:
-    left = read_csv_rows(args.left, args.left_delimiter)
-    right = read_csv_rows(args.right, args.right_delimiter)
-    if args.left_key not in (left[0] if left else {}):
-        raise SystemExit(f"Left key not found: {args.left_key}")
-    if args.right_key not in (right[0] if right else {}):
-        raise SystemExit(f"Right key not found: {args.right_key}")
-    report = analyze_key_join(
-        [row.get(args.left_key) for row in left],
-        [row.get(args.right_key) for row in right],
-        join_type=args.join_type,
-    )
-    _emit(json.dumps(report.to_dict(), indent=2), args.output)
+    left = read_csv_rows(args.left, args.left_delimiter, coerce_booleans=False)
+    right = read_csv_rows(args.right, args.right_delimiter, coerce_booleans=False)
+    missing_left = set(args.left_key) - set(read_csv_header(args.left, args.left_delimiter))
+    missing_right = set(args.right_key) - set(read_csv_header(args.right, args.right_delimiter))
+    if missing_left or missing_right:
+        raise CSVInputError(f"Missing join columns: left={sorted(missing_left)}, right={sorted(missing_right)}")
+    try:
+        report = analyze_record_join(
+            left, right, left_fields=args.left_key, right_fields=args.right_key,
+            join_type=args.join_type,
+        )
+    except ValueError as exc:
+        raise CSVInputError(str(exc)) from exc
+    _emit(json.dumps({**report.to_dict(), "left_key_fields": args.left_key,
+                     "right_key_fields": args.right_key}, indent=2), args.output)
     return 2 if report.risk == "high" else 0
 
 
 def cmd_diff(args: argparse.Namespace) -> int:
-    old_rows = read_csv_rows(args.old, args.old_delimiter)
-    new_rows = read_csv_rows(args.new, args.new_delimiter)
+    for path, delimiter in ((args.old, args.old_delimiter), (args.new, args.new_delimiter)):
+        missing = set(args.key) - set(read_csv_header(path, delimiter))
+        if missing:
+            raise CSVInputError(f"Missing key columns in {path}: {sorted(missing)}")
+    old_rows = read_csv_rows(args.old, args.old_delimiter, coerce_booleans=False)
+    new_rows = read_csv_rows(args.new, args.new_delimiter, coerce_booleans=False)
     try:
         report = diff_records(
             old_rows,
@@ -151,6 +149,7 @@ def cmd_fingerprint(args: argparse.Namespace) -> int:
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
+    source_digest = sha256_file(args.input)
     rows = read_csv_rows(args.input, args.delimiter)
     issues, resolved_profile = _validate_rows(rows, args.profile, None)
     create_audit_bundle(
@@ -159,6 +158,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         issues=issues,
         profile=resolved_profile,
         output=args.output,
+        expected_source_sha256=source_digest,
     )
     return 1 if any(issue.severity == "error" for issue in issues) else 0
 
@@ -226,8 +226,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     join.add_argument("--left", type=Path, required=True)
     join.add_argument("--right", type=Path, required=True)
-    join.add_argument("--left-key", required=True)
-    join.add_argument("--right-key", required=True)
+    join.add_argument("--left-key", required=True, action="append", help="Key column; repeat for composite keys.")
+    join.add_argument("--right-key", required=True, action="append", help="Key column; repeat in corresponding order.")
     join.add_argument("--join-type", choices=("inner", "left"), default="inner")
     join.add_argument("--left-delimiter", default=None)
     join.add_argument("--right-delimiter", default=None)
@@ -276,8 +276,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
+        if getattr(args, "output", None):
+            ensure_distinct_output(args.output, *(getattr(args, name, None)
+                for name in ("input", "config", "left", "right", "old", "new")))
         return args.func(args)
-    except (CSVInputError, ProfileError) as exc:
+    except (CSVInputError, ProfileError, OutputError, OSError, UnicodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 64
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 from collections import Counter
+from collections.abc import Mapping
+import json
 from dataclasses import asdict, dataclass
 from typing import Literal
 
@@ -23,6 +25,11 @@ class JoinRiskReport:
     row_delta_vs_left: int
     cardinality: str
     risk: str
+    blank_left_rows: int = 0
+    blank_right_rows: int = 0
+    unmatched_left_rows: int = 0
+    unmatched_right_rows: int = 0
+    excess_rows_from_multiplication: int = 0
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -59,10 +66,14 @@ def analyze_key_join(
     }
 
     matched_rows = sum(lc[key] * rc[key] for key in matched)
+    blank_left = len(left_values) - len(left)
+    blank_right = len(right_values) - len(right)
+    unmatched_left = blank_left + sum(lc[key] for key in set(lc) - matched)
+    unmatched_right = blank_right + sum(rc[key] for key in set(rc) - matched)
+    excess = sum(lc[key] * (rc[key] - 1) for key in matched)
     if join_type == "inner":
         predicted = matched_rows
     else:
-        unmatched_left = sum(lc[key] for key in set(lc) - set(rc))
         predicted = matched_rows + unmatched_left
 
     matched_left_dupes = any(lc[k] > 1 for k in matched)
@@ -79,10 +90,10 @@ def analyze_key_join(
     else:
         cardinality = "one-to-one"
 
-    row_delta = predicted - len(left)
+    row_delta = predicted - len(left_values)
     if many_to_many:
         risk = "high"
-    elif cardinality in {"one-to-many", "mixed"} and row_delta > 0:
+    elif excess > 0:
         risk = "medium"
     else:
         risk = "low"
@@ -101,4 +112,44 @@ def analyze_key_join(
         row_delta_vs_left=row_delta,
         cardinality=cardinality,
         risk=risk,
+        blank_left_rows=blank_left,
+        blank_right_rows=blank_right,
+        unmatched_left_rows=unmatched_left,
+        unmatched_right_rows=unmatched_right,
+        excess_rows_from_multiplication=excess,
     )
+
+
+def analyze_record_join(
+    left_records: list[Mapping[str, object]],
+    right_records: list[Mapping[str, object]],
+    *,
+    left_fields: list[str],
+    right_fields: list[str],
+    join_type: JoinType = "inner",
+) -> JoinRiskReport:
+    """Compare one or more corresponding key columns without delimiter collisions.
+
+    Keys are trimmed and case-sensitive; blank components never match.
+    Composite diagnostic keys are encoded as JSON arrays of strings.
+    """
+    if not left_fields or len(left_fields) != len(right_fields):
+        raise ValueError("Left and right key lists must have equal, non-zero length")
+    for fields in (left_fields, right_fields):
+        if len(set(fields)) != len(fields) or any(not field.strip() for field in fields):
+            raise ValueError("Join key field names must be unique and non-empty")
+
+    def keys(records: list[Mapping[str, object]], fields: list[str]) -> list[object]:
+        result = []
+        for record in records:
+            values = ["" if record.get(field) is None else str(record[field]).strip()
+                      for field in fields]
+            if not all(values):
+                result.append(None)
+            elif len(fields) == 1:
+                result.append(values[0])
+            else:
+                result.append(json.dumps(values, ensure_ascii=False, separators=(",", ":")))
+        return result
+
+    return analyze_key_join(keys(left_records, left_fields), keys(right_records, right_fields), join_type)

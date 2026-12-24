@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from math import isfinite
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,23 +47,50 @@ def _mapping(value: object, field: str) -> dict[str, object]:
     return value
 
 
+def _check_keys(spec: dict, allowed: set[str], label: str) -> None:
+    unknown = set(spec) - allowed
+    if unknown:
+        raise ProfileError(f"Unknown {label} keys: {sorted(unknown)}")
+
+
+def _fields(values: list, label: str) -> list[str]:
+    if any(not isinstance(field, str) or not field.strip() for field in values):
+        raise ProfileError(f"{label} must contain non-empty strings")
+    if len(set(values)) != len(values):
+        raise ProfileError(f"{label} must not contain duplicates")
+    return values
+
+
+def _unique_object(items: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise ProfileError(f"Duplicate JSON property: {key}")
+        result[key] = value
+    return result
+
+
 def load_profile(path: Path) -> ValidationProfile:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object)
     except json.JSONDecodeError as exc:
         raise ProfileError(f"Invalid JSON profile: {exc}") from exc
     if not isinstance(payload, dict):
         raise ProfileError("Profile root must be an object")
 
-    name = str(payload.get("name", "")).strip()
-    version = str(payload.get("version", "")).strip()
+    _check_keys(payload, {"name", "version", "description", "provenance", "required_fields",
+                            "patterns", "ranges", "allowed_values", "paired_fields"}, "profile")
+    if any(not isinstance(payload.get(key), str) for key in ("name", "version")):
+        raise ProfileError("Profile name and version must be strings")
+    name = payload["name"].strip()
+    version = payload["version"].strip()
     if not name or not version:
         raise ProfileError("Profile requires non-empty name and version")
 
     raw_required = payload.get("required_fields", {})
     required_fields: dict[str, str] = {}
     if isinstance(raw_required, list):
-        required_fields = {str(field): "error" for field in raw_required}
+        required_fields = {field: "error" for field in _fields(raw_required, "required_fields")}
     elif isinstance(raw_required, dict):
         required_fields = {
             str(field): _severity(severity, "error")
@@ -76,8 +104,9 @@ def load_profile(path: Path) -> ValidationProfile:
     for field, spec in patterns.items():
         if not isinstance(spec, dict):
             raise ProfileError(f"Pattern spec for {field} must be an object")
-        pattern = str(spec.get("pattern", ""))
-        if not pattern or len(pattern) > 500:
+        _check_keys(spec, {"pattern", "severity", "message"}, f"pattern {field}")
+        pattern = spec.get("pattern", "")
+        if not isinstance(pattern, str) or not pattern or len(pattern) > 500:
             raise ProfileError(f"Pattern for {field} must be 1-500 characters")
         try:
             re.compile(pattern)
@@ -94,6 +123,7 @@ def load_profile(path: Path) -> ValidationProfile:
     for field, spec in ranges.items():
         if not isinstance(spec, dict):
             raise ProfileError(f"Range spec for {field} must be an object")
+        _check_keys(spec, {"min", "max", "severity", "message"}, f"range {field}")
         minimum = spec.get("min")
         maximum = spec.get("max")
         if minimum is None and maximum is None:
@@ -101,8 +131,10 @@ def load_profile(path: Path) -> ValidationProfile:
         try:
             minimum = None if minimum is None else float(minimum)
             maximum = None if maximum is None else float(maximum)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ProfileError(f"Range bounds for {field} must be numeric") from exc
+        if any(bound is not None and not isfinite(bound) for bound in (minimum, maximum)):
+            raise ProfileError(f"Range bounds for {field} must be finite")
         if minimum is not None and maximum is not None and minimum > maximum:
             raise ProfileError(f"Range min exceeds max for {field}")
         normalized_ranges[str(field)] = {
@@ -117,6 +149,11 @@ def load_profile(path: Path) -> ValidationProfile:
     for field, spec in allowed.items():
         if not isinstance(spec, dict) or not isinstance(spec.get("values"), list):
             raise ProfileError(f"Allowed-values spec for {field} requires a values list")
+        _check_keys(spec, {"values", "severity", "message", "case_sensitive"}, f"allowed values {field}")
+        if not isinstance(spec.get("case_sensitive", True), bool):
+            raise ProfileError(f"case_sensitive for {field} must be boolean")
+        if any(not isinstance(value, (str, int, float, bool)) for value in spec["values"]):
+            raise ProfileError(f"Allowed values for {field} must be scalar")
         normalized_allowed[str(field)] = {
             "values": [str(value) for value in spec["values"]],
             "severity": _severity(spec.get("severity"), "warning"),
@@ -131,7 +168,8 @@ def load_profile(path: Path) -> ValidationProfile:
     for spec in paired:
         if not isinstance(spec, dict) or not isinstance(spec.get("fields"), list):
             raise ProfileError("Each paired_fields entry requires a fields list")
-        fields = [str(field) for field in spec["fields"]]
+        _check_keys(spec, {"fields", "severity", "message"}, "paired fields")
+        fields = _fields(spec["fields"], "paired fields")
         if len(fields) < 2:
             raise ProfileError("Paired field groups require at least two fields")
         normalized_pairs.append({
@@ -195,7 +233,8 @@ def validate_profile_record(
             minimum = spec["min"]
             maximum = spec["max"]
             violation = (
-                (minimum is not None and number < float(minimum))
+                not isfinite(number)
+                or (minimum is not None and number < float(minimum))
                 or (maximum is not None and number > float(maximum))
             )
         except ValueError:

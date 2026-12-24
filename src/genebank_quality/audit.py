@@ -8,6 +8,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .output import OutputError, atomic_output, ensure_distinct_output
 from .coverage import dataset_coverage
 from .reporting import issues_to_csv, issues_to_json, render_html_report, summarize_issues
 from .validators import ValidationIssue
@@ -27,13 +28,19 @@ def create_audit_bundle(
     issues: list[ValidationIssue],
     profile: str,
     output: Path,
+    *,
+    expected_source_sha256: str | None = None,
 ) -> dict[str, object]:
+    ensure_distinct_output(output, source)
+    digest = sha256_file(source)
+    if expected_source_sha256 is not None and digest != expected_source_sha256:
+        raise OutputError("Source changed during validation; audit not published")
     summary = summarize_issues(issues)
     manifest: dict[str, object] = {
         "audit_bundle_version": "1.0",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_file": source.name,
-        "source_sha256": sha256_file(source),
+        "source_sha256": digest,
         "profile": profile,
         "record_count": len(records),
         "validation": summary,
@@ -42,8 +49,7 @@ def create_audit_bundle(
     if profile == "mcpd":
         manifest["coverage"] = dataset_coverage(records)
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    with atomic_output(output) as staged, zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "manifest.json",
             json.dumps(manifest, indent=2, ensure_ascii=False),
@@ -59,6 +65,7 @@ def create_audit_bundle(
         archive.writestr(
             "README.txt",
             "This audit bundle does not include the raw source dataset.\n"
+            "Findings can still contain sensitive identifiers; review before sharing.\n"
             "Verify source_sha256 in manifest.json against the reviewed file.\n",
         )
     return manifest
